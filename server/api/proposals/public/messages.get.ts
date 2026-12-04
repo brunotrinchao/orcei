@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { isValidProposalToken } from '../../../utils/token-compare'
 import { Proposal } from '../../../models/Proposal'
 import { ProposalMessage } from '../../../models/ProposalMessage'
 import { checkRateLimit } from '../../../utils/rate-limit'
@@ -13,11 +13,11 @@ export default defineEventHandler(async (event) => {
   const proposal = await Proposal.findOne({ slug }).lean()
   if (!proposal) throw createError({ statusCode: 404, statusMessage: 'Proposal not found' })
 
-  // Security check: timingSafeEqual previne timing attack
-  if (proposal.token) {
-    if (!token || !timingSafeEqual(Buffer.from(String(proposal.token)), Buffer.from(String(token)))) {
-      throw createError({ statusCode: 403, statusMessage: 'Token inválido' })
-    }
+  // Security check: comparação em tempo constante, com checagem de tamanho
+  // (token de tamanho diferente => 403, nunca 500). O token é obrigatório:
+  // proposta sem token (legado) não expõe mensagens.
+  if (!isValidProposalToken(proposal.token, token)) {
+    throw createError({ statusCode: 403, statusMessage: 'Token inválido' })
   }
 
   const messages = await ProposalMessage.find({ proposalId: proposal._id }).sort({ createdAt: 1 })

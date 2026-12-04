@@ -444,38 +444,81 @@ export const ProposalService = {
     }
   },
 
+  /**
+   * Statuses a partir dos quais o cliente ainda pode aceitar a proposta
+   * (fase "Em andamento" do `proposalLifecycle.ts`). Rascunho nunca foi
+   * enviado; aceito/assinado/expirado/recusado são terminais.
+   */
+  ACCEPTABLE_STATUSES: [
+    ProposalStatus.CREATED,
+    ProposalStatus.SCHEDULED,
+    ProposalStatus.SENT,
+    ProposalStatus.DELIVERED,
+    ProposalStatus.RECEIVED,
+    ProposalStatus.OPENED,
+    ProposalStatus.CLICKED,
+    ProposalStatus.VIEWED,
+    ProposalStatus.PENDING
+  ] as string[],
+
   async acceptProposal(slug: string, paymentMethod: PaymentMethod, selectedUpsells?: string[]) {
     const proposal = await Proposal.findOne({ slug }).populate('profileId')
     if (!proposal) return null
 
-    // Se houver upsellItems selecionados pelo cliente, adiciona-os nos itens principais da proposta
+    // Expiração lazy antes de aceitar: proposta vencida vira 'expired'
+    // e não pode mais ser aceita (antes, aceitava até expirada/recusada).
+    await this.syncExpiredStatus(proposal)
+
+    if (!this.ACCEPTABLE_STATUSES.includes(proposal.status)) {
+      throw createError({ statusCode: 409, statusMessage: 'Esta proposta não pode mais ser aceita.' })
+    }
+    if (proposal.expiresAt && new Date(proposal.expiresAt).getTime() <= Date.now()) {
+      throw createError({ statusCode: 409, statusMessage: 'Esta proposta expirou.' })
+    }
+
+    // Upsells selecionados: merge apenas em memória — nada é persistido
+    // antes da transição atômica abaixo (antes, um `save()` aqui já mutava
+    // a proposta mesmo que o aceite falhasse depois).
+    let items = proposal.items
+    let upsellItems = proposal.upsellItems
     if (selectedUpsells && selectedUpsells.length > 0 && proposal.upsellItems) {
       const activeUpsells = proposal.upsellItems.filter((item: any) => selectedUpsells.includes(item._id.toString()))
       if (activeUpsells.length > 0) {
-        const mappedUpsells = activeUpsells.map((u: any) => ({ ...u.toObject(), isUpsell: true }))
-        proposal.items.push(...mappedUpsells)
-        proposal.upsellItems = proposal.upsellItems.filter((item: any) => !selectedUpsells.includes(item._id.toString()))
-        await proposal.save()
+        const mappedUpsells = activeUpsells.map((u: any) => ({ ...(typeof u.toObject === 'function' ? u.toObject() : u), isUpsell: true }))
+        items = [...proposal.items, ...mappedUpsells]
+        upsellItems = proposal.upsellItems.filter((item: any) => !selectedUpsells.includes(item._id.toString()))
       }
     }
-    
+
     // Calculate final totals based on client choice
-    const totals = this.calculateTotals(proposal.items, proposal.totals?.additional || 0, proposal.totals?.discount || 0, {
+    const totals = this.calculateTotals(items, proposal.totals?.additional || 0, proposal.totals?.discount || 0, {
       ...(proposal.paymentConfig || {}),
       method: paymentMethod
     })
 
+    // Transição atômica: só aceita se o status ainda for aceitável E a
+    // validade ainda estiver vigente — um segundo aceite (ou uma recusa /
+    // expiração concorrente) não passa no filtro e NÃO re-dispara
+    // notificação, calendário nem Assinafy.
     const updated = await Proposal.findOneAndUpdate(
-      { slug }, 
-      { 
+      {
+        slug,
+        status: { $in: this.ACCEPTABLE_STATUSES },
+        $or: [{ expiresAt: { $gt: new Date() } }, { expiresAt: { $exists: false } }]
+      },
+      {
         status: ProposalStatus.ACCEPTED,
         'paymentConfig.method': paymentMethod,
-        items: proposal.items,
-        upsellItems: proposal.upsellItems,
+        items,
+        upsellItems,
         totals
-      }, 
+      },
       { returnDocument: 'after' }
     )
+
+    if (!updated) {
+      throw createError({ statusCode: 409, statusMessage: 'Esta proposta não pode mais ser aceita.' })
+    }
 
     if (updated) {
       await this.logHistory(updated._id, ProposalStatus.ACCEPTED, 'system', { paymentMethod })
@@ -557,7 +600,23 @@ export const ProposalService = {
 
   async declineProposal(slug: string) {
     const proposal = await Proposal.findOne({ slug }).populate('profileId')
-    const updated = await Proposal.findOneAndUpdate({ slug }, { status: ProposalStatus.EXPIRED }, { returnDocument: 'after' })
+    if (!proposal) return null
+    // Antes: gravava status EXPIRED (corrompia as métricas de expiração) com
+    // histórico 'declined'. Agora: status 'rejected' — valor válido do enum
+    // (ProposalStatus.REJECTED, já mapeado no lifecycle e na UI) — e o
+    // histórico 'declined' ('Orçamento recusado') é mantido. Só recusa a
+    // partir de status ainda em aberto; terminal não muda.
+    if (!this.ACCEPTABLE_STATUSES.includes(proposal.status)) {
+      throw createError({ statusCode: 409, statusMessage: 'Esta proposta não pode mais ser recusada.' })
+    }
+    const updated = await Proposal.findOneAndUpdate(
+      { slug, status: { $in: this.ACCEPTABLE_STATUSES } },
+      { status: ProposalStatus.REJECTED },
+      { returnDocument: 'after' }
+    )
+    if (!updated) {
+      throw createError({ statusCode: 409, statusMessage: 'Esta proposta não pode mais ser recusada.' })
+    }
     if (updated && proposal) {
       await this.logHistory(updated._id, 'declined')
       try {
@@ -590,7 +649,21 @@ export const ProposalService = {
   },
 
   async requestChanges(slug: string, notes?: string) {
-    const updated = await Proposal.findOneAndUpdate({ slug }, { status: ProposalStatus.PENDING }, { returnDocument: 'after' })
+    const proposal = await Proposal.findOne({ slug })
+    if (!proposal) return null
+    // Antes: punha PENDING até em proposta aceita/assinada. Agora só aceita
+    // a solicitação a partir de status em aberto; terminal não volta atrás.
+    if (!this.ACCEPTABLE_STATUSES.includes(proposal.status)) {
+      throw createError({ statusCode: 409, statusMessage: 'Não é possível solicitar alterações nesta proposta.' })
+    }
+    const updated = await Proposal.findOneAndUpdate(
+      { slug, status: { $in: this.ACCEPTABLE_STATUSES } },
+      { status: ProposalStatus.PENDING },
+      { returnDocument: 'after' }
+    )
+    if (!updated) {
+      throw createError({ statusCode: 409, statusMessage: 'Não é possível solicitar alterações nesta proposta.' })
+    }
     if (updated) {
       await this.logHistory(updated._id, ProposalStatus.PENDING, 'system', { notes })
     }

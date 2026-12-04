@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { isValidProposalToken } from '../../utils/token-compare'
 import mongoose from 'mongoose'
 import { Proposal } from '../../models/Proposal'
 import { ProfileService } from '../../services/ProfileService'
@@ -41,13 +41,11 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    // Client: Se não for freelancer, checa via slug/token
+    // Client: Se não for freelancer, checa via slug/token. Proposta sem
+    // token (legado) NUNCA autoriza o cliente — antes, `!proposal.token`
+    // autorizava qualquer um que soubesse o slug.
     if (!authorized) {
-      const tokenMatches = !proposal.token || (
-        !!token &&
-        Buffer.from(String(token)).length === Buffer.from(String(proposal.token)).length &&
-        timingSafeEqual(Buffer.from(String(proposal.token)), Buffer.from(String(token)))
-      )
+      const tokenMatches = isValidProposalToken(proposal.token, token)
       if (slug === proposal.slug && tokenMatches) {
         authorized = true
         console.log(`[Pusher Auth] Cliente autorizado via Slug/Token para canal: ${channelName}`)

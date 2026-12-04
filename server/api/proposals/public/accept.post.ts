@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { isValidProposalToken } from '../../../utils/token-compare'
 import { ProposalService } from '../../../services/ProposalService'
 import { Proposal } from '../../../models/Proposal'
 import { checkRateLimit } from '../../../utils/rate-limit'
@@ -12,11 +12,12 @@ export default defineEventHandler(async (event) => {
   if (!slug) throw createError({ statusCode: 400, statusMessage: 'Missing Slug' })
   if (!token) throw createError({ statusCode: 400, statusMessage: 'Missing Token' })
 
-  // Validate token before mutating — timingSafeEqual previne timing attack
+  // Validate token before mutating — comparação em tempo constante, com
+  // checagem de tamanho (token de tamanho diferente => 403, nunca 500).
   const proposal = await Proposal.findOne({ slug }).lean()
   if (!proposal) throw createError({ statusCode: 404, statusMessage: 'Proposal not found' })
   const proposalToken = (proposal as any).token
-  if (!proposalToken || !timingSafeEqual(Buffer.from(String(proposalToken)), Buffer.from(String(token)))) {
+  if (!isValidProposalToken(proposalToken, token)) {
     throw createError({ statusCode: 403, statusMessage: 'Token inválido' })
   }
 

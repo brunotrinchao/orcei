@@ -45,7 +45,7 @@ export function useConfiguracoesPage() {
   const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 
   function hasGoogleScope(scope: string) {
-    return !!localProfile.value?.googleIntegration?.refreshToken
+    return !!localProfile.value?.googleIntegration?.connected
       && !!localProfile.value?.googleIntegration?.grantedScopes?.includes(scope)
   }
 

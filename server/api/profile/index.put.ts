@@ -1,6 +1,7 @@
 import { Profile } from '../../models/Profile'
 import { QueueService } from '../../services/QueueService'
 import { AuditService } from '../../services/AuditService'
+import { sanitizeProfile } from '../../utils/profile-dto'
 
 export default defineEventHandler(async (event) => {
   const session = await getUserSession(event)
@@ -55,5 +56,6 @@ export default defineEventHandler(async (event) => {
     await logPromise
   }
 
-  return profile
+  // Nunca expor tokens do Google ao navegador (ver server/utils/profile-dto.ts)
+  return sanitizeProfile(profile)
 })

@@ -137,6 +137,13 @@ export default defineNuxtConfig({
     stripeSecretKey: process.env.STRIPE_SECRET_KEY,
     stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
     assinafyApiKey: process.env.ASSINAFY_API_KEY || '',
+    // Segredo do webhook Assinafy (ASSINAFY_WEBHOOK_SECRET): o valor
+    // `whsec_...` gerado no painel da Assinafy (Integrações > Webhooks,
+    // com "Assinar webhooks" ligado). A verificação usa Standard Webhooks
+    // (ver server/utils/assinafy-webhook.ts). O webhook rejeita (401)
+    // qualquer chamada sem ele — configure o mesmo valor no painel e no
+    // .env/Vercel antes de ativar este endpoint em produção.
+    assinafyWebhookSecret: process.env.ASSINAFY_WEBHOOK_SECRET || '',
     assinafyEnvironment: process.env.ASSINAFY_ENV || 'sandbox',
     assinafyBaseUrl: process.env.ASSINAFY_BASE_URL || 'https://api.assinafy.com.br/v1',
     assinafyAccountId:process.env.ASSINAFY_ACCOUNT_ID || '',

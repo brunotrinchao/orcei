@@ -1,4 +1,5 @@
 import { ProfileService } from '../../services/ProfileService'
+import { sanitizeProfile } from '../../utils/profile-dto'
 
 export default defineEventHandler(async (event) => {
   const session = await getUserSession(event)
@@ -14,5 +15,6 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Profile not found' })
   }
 
-  return profile
+  // Nunca expor tokens do Google ao navegador (ver server/utils/profile-dto.ts)
+  return sanitizeProfile(profile)
 })

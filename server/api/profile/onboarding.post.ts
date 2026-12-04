@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { Profile } from '../../models/Profile'
 import { TOUR_IDS } from '../../utils/onboardingTours'
+import { sanitizeProfile } from '../../utils/profile-dto'
 
 const schema = z.object({ tourId: z.enum(TOUR_IDS) })
 
@@ -22,5 +23,6 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Perfil não encontrado' })
   }
 
-  return profile
+  // Nunca expor tokens do Google ao navegador (ver server/utils/profile-dto.ts)
+  return sanitizeProfile(profile)
 })

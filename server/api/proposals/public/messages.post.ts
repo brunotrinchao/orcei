@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { isValidProposalToken } from '../../../utils/token-compare'
 import { Proposal } from '../../../models/Proposal'
 import { ProposalMessage } from '../../../models/ProposalMessage'
 import { ProposalService } from '../../../services/ProposalService'
@@ -25,11 +25,10 @@ export default defineEventHandler(async (event) => {
 
   if (!proposal) throw createError({ statusCode: 404, statusMessage: 'Proposal not found' })
 
-  // Security check — timingSafeEqual previne timing attack
-  if (proposal.token) {
-    if (!token || !timingSafeEqual(Buffer.from(String(proposal.token)), Buffer.from(String(token)))) {
-      throw createError({ statusCode: 403, statusMessage: 'Token inválido' })
-    }
+  // Security check — comparação em tempo constante, com checagem de tamanho
+  // (token de tamanho diferente => 403, nunca 500). O token é obrigatório.
+  if (!isValidProposalToken(proposal.token, token)) {
+    throw createError({ statusCode: 403, statusMessage: 'Token inválido' })
   }
 
   const message = await ProposalMessage.create({

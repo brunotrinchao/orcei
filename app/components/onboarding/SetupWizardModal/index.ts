@@ -31,7 +31,7 @@ export function useSetupWizardModal(props: { open: boolean }, emit: (e: "close")
   const isConnecting = ref(false)
 
   function hasGoogleScope(scope: string) {
-    return !!profile.value?.googleIntegration?.refreshToken
+    return !!profile.value?.googleIntegration?.connected
       && !!profile.value?.googleIntegration?.grantedScopes?.includes(scope)
   }
 

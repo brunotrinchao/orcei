@@ -108,6 +108,8 @@ describe('ProposalService Flows', () => {
       populate: vi.fn().mockResolvedValue({
         _id: 'prop-id',
         items: [],
+        status: 'sent',
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
         profileId: {
           _id: 'prof-id',
           googleIntegration: { refreshToken: 'token' }
@@ -125,6 +127,87 @@ describe('ProposalService Flows', () => {
     expect(QueueService.publish).toHaveBeenCalledWith('PROPOSAL_ACCEPTED', {
       proposalId: 'prop-id'
     })
+  })
+
+  it('should reject acceptProposal for an already accepted proposal (no re-accept, no side effects)', async () => {
+    vi.mocked(Proposal.findOne).mockReturnValue({
+      populate: vi.fn().mockResolvedValue({
+        _id: 'prop-id',
+        items: [],
+        status: 'accepted',
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        profileId: { _id: 'prof-id' }
+      })
+    } as any)
+
+    await expect(
+      ProposalService.acceptProposal('test-slug', PaymentMethod.CASH)
+    ).rejects.toMatchObject({ statusCode: 409 })
+
+    expect(Proposal.findOneAndUpdate).not.toHaveBeenCalled()
+    expect(QueueService.publish).not.toHaveBeenCalled()
+  })
+
+  it('should reject acceptProposal for an expired proposal', async () => {
+    vi.mocked(Proposal.findOne).mockReturnValue({
+      populate: vi.fn().mockResolvedValue({
+        _id: 'prop-id',
+        items: [],
+        status: 'sent',
+        expiresAt: new Date(Date.now() - 60 * 1000),
+        profileId: { _id: 'prof-id' },
+        save: vi.fn().mockResolvedValue(undefined)
+      })
+    } as any)
+
+    await expect(
+      ProposalService.acceptProposal('test-slug', PaymentMethod.CASH)
+    ).rejects.toMatchObject({ statusCode: 409 })
+
+    expect(Proposal.findOneAndUpdate).not.toHaveBeenCalled()
+  })
+
+  it('should set status rejected (not expired) when proposal is declined', async () => {
+    vi.mocked(Proposal.findOne).mockReturnValue({
+      populate: vi.fn().mockResolvedValue({
+        _id: 'prop-id',
+        status: 'sent',
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        profileId: { _id: 'prof-id' },
+        client: { name: 'Cliente', email: 'cliente@test.com' }
+      })
+    } as any)
+    vi.mocked(Proposal.findOneAndUpdate).mockResolvedValue({
+      _id: 'prop-id',
+      code: '#ORC-2026-001',
+      status: 'rejected',
+      client: { name: 'Cliente', email: 'cliente@test.com' }
+    })
+
+    const updated = await ProposalService.declineProposal('test-slug')
+
+    expect(updated.status).toBe('rejected')
+    expect(Proposal.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: 'test-slug' }),
+      expect.objectContaining({ status: 'rejected' }),
+      expect.objectContaining({ returnDocument: 'after' })
+    )
+    expect(ProposalHistory.create).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'declined' })
+    )
+  })
+
+  it('should reject requestChanges for an accepted proposal', async () => {
+    vi.mocked(Proposal.findOne).mockResolvedValue({
+      _id: 'prop-id',
+      status: 'accepted'
+    } as any)
+
+    await expect(
+      ProposalService.requestChanges('test-slug', 'Mudar prazo')
+    ).rejects.toMatchObject({ statusCode: 409 })
+
+    expect(Proposal.findOneAndUpdate).not.toHaveBeenCalled()
   })
 
   it('should preserve acceptCreditCard in paymentConfig when creating a proposal', async () => {

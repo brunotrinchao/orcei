@@ -2,6 +2,7 @@ import { Profile } from '../../models/Profile'
 import { StripeEvent } from '../../models/StripeEvent'
 import { QueueService } from '../../services/QueueService'
 import { NotificationService } from '../../services/NotificationService'
+import { resolveCreditsByPriceId } from '../../utils/stripe-pricing'
 
 export default defineEventHandler(async (event) => {
   setResponseStatus(event, 200)
@@ -59,6 +60,25 @@ export default defineEventHandler(async (event) => {
     return null
   }
 
+  /**
+   * Créditos avulsos (comprados fora da franquia) que sobrevivem a uma
+   * (re)ativação de assinatura. A franquia do plano antigo expira, mas o
+   * que foi comprado avulso não pode ser apagado pelo `$set` do novo ciclo.
+   * Fórmula: saldo líquido - parte da franquia antiga ainda não usada.
+   */
+  const preservedPurchasedCredits = (profile: any): number => {
+    if (!profile) return 0
+    const oldPlan = profile.subscriptionPlan
+    const oldPlanCredits = oldPlan === 'premium' ? 9999 : (oldPlan === 'starter' ? 5 : 1)
+    const saldoLiquido = (profile.creditsBalance || 0) - (profile.creditsUsed || 0)
+    const franquiaExpiravel = Math.max(0, oldPlanCredits - (profile.creditsUsed || 0))
+    return Math.max(0, saldoLiquido - franquiaExpiravel)
+  }
+
+  // Créditos da franquia de um plano (a franquia em si expira no novo ciclo).
+  const planFranchiseCredits = (plan: 'free' | 'starter' | 'premium'): number =>
+    plan === 'premium' ? 9999 : (plan === 'starter' ? 5 : 0)
+
   try {
     // 1. Checkout Completed
     if (stripeEvent.type === 'checkout.session.completed') {
@@ -72,13 +92,23 @@ export default defineEventHandler(async (event) => {
         const subscription = await stripe.subscriptions.retrieve(subscriptionId as string)
         const priceId = subscription.items.data?.[0]?.price?.id
         const plan = getPlanByPriceId(priceId || '')
-        const credits = plan === 'premium' ? 9999 : (plan === 'starter' ? 5 : 0)
+        const credits = planFranchiseCredits(plan || 'free')
 
         if (plan) {
           const query = profileId ? { _id: profileId } : { stripeCustomerId: customerId }
           const periodEnd = subscription.current_period_end
             ? new Date(subscription.current_period_end * 1000)
             : null
+
+          // Antes: `$set: { creditsBalance: credits, creditsUsed: 0 }` apagava
+          // compras avulsas concorrentes. Agora o saldo novo é a franquia do
+          // plano + os créditos avulsos que o perfil já tinha no momento do
+          // webhook. (Risco residual: uma compra que cair exatamente entre
+          // este read e o update abaixo ainda pode se perder — a correção
+          // definitiva é separar franquia de créditos comprados em campos
+          // distintos; ver resumo do PR.)
+          const currentProfile = await Profile.findOne(query)
+          const newBalance = credits + preservedPurchasedCredits(currentProfile)
 
           const updated = await Profile.findOneAndUpdate(
             query,
@@ -88,7 +118,7 @@ export default defineEventHandler(async (event) => {
                 subscriptionStatus: subscription.status,
                 subscriptionEndsAt: periodEnd,
                 cancelAtPeriodEnd: !!subscription.cancel_at_period_end,
-                creditsBalance: credits,
+                creditsBalance: newBalance,
                 creditsUsed: 0, // Reset on new subscription
                 stripeSubscriptionId: subscriptionId,
                 stripeCustomerId: customerId,
@@ -113,79 +143,75 @@ export default defineEventHandler(async (event) => {
           }
         }
       } else if (type === 'credits' && session.mode === 'payment') {
+        // Resolve credit amount APENAS por fontes confiáveis:
+        // 1. tier lógico conhecido (criado pelo nosso checkout), ou
+        // 2. Price ID do Stripe, via `product.metadata.credits` ou env.
+        // Removido: inferência pelo nome do produto (`includes('pro')`,
+        // `includes('agência')`) e os `price_mock_*` — eles creditavam
+        // valores errados e aceitavam preços desconhecidos. Se não for
+        // possível resolver, NÃO se credita nada (o pagamento já foi
+        // cobrado — o caso é registrado e notificado aos admins).
         let creditsToAdd = 0
-        
-        // Resolve credit amount based on logical tier keys
         if (tier === 'single_credit') creditsToAdd = 1
         else if (tier === 'starter_pack' || tier === 'credits_10') creditsToAdd = 10
         else if (tier === 'pro_pack') creditsToAdd = 30
         else if (tier === 'agency_pack') creditsToAdd = 100
         else if (tier === 'credits_5') creditsToAdd = 5
-        
-        // Resolve based on environment configurations or Price ID match
-        if (creditsToAdd === 0 && tier.startsWith('price_')) {
-          const config = useRuntimeConfig()
-          if (tier === config.public.stripePriceSingle) creditsToAdd = 1
-          else if (tier === config.public.stripeCredits10PriceId) creditsToAdd = 10
-          else if (tier === config.public.stripePremiumPriceId || tier === 'price_mock_pro_pack') creditsToAdd = 30
-          else if (tier === config.public.stripePriceAnnual || tier === 'price_mock_agency_pack') creditsToAdd = 100
-          else if (tier === config.public.stripeCredits5PriceId) creditsToAdd = 5
-          else {
-            // Dynamic fallback: query Stripe Price and expand the product to resolve credits or name
-            try {
-              const stripe = useStripe()
-              const priceObj = await stripe.prices.retrieve(tier, { expand: ['product'] })
-              const productObj = priceObj.product as any
-              if (productObj && productObj.metadata?.credits) {
-                creditsToAdd = parseInt(productObj.metadata.credits)
-              } else if (productObj) {
-                const productName = (productObj.name || '').toLowerCase()
-                if (productName.includes('avulso') || productName.includes('single')) creditsToAdd = 1
-                else if (productName.includes('starter')) creditsToAdd = 10
-                else if (productName.includes('pro') || productName.includes('profissional') || productName.includes('professional')) creditsToAdd = 30
-                else if (productName.includes('agência') || productName.includes('agency')) creditsToAdd = 100
-              }
-            } catch (err) {
-              console.error('[Stripe Webhook] Erro ao buscar preço/produto para inferir créditos:', err)
-            }
-          }
+        else if (typeof tier === 'string' && tier.startsWith('price_')) {
+          creditsToAdd = (await resolveCreditsByPriceId(stripe, tier, config)) ?? 0
         }
 
-        const query = profileId ? { _id: profileId } : { stripeCustomerId: customerId }
-
-        const updated = await Profile.findOneAndUpdate(
-          query,
-          {
-            $inc: { creditsBalance: creditsToAdd },
-            $set: { stripeCustomerId: customerId }
-          },
-          { returnDocument: 'after' }
-        )
-        console.log('Profile updated (credits):', { creditsToAdd, email: updated?.email })
-
-        if (updated?.email) {
-          const amount = session.amount_total ? (session.amount_total / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'R$ 0,00'
-          await runNonBlocking(QueueService.publish('SEND_EMAIL_BUY_CREDIT', {
-            userEmail: updated.email,
-            userName: updated.name,
-            creditsAdded: creditsToAdd,
-            newBalance: updated.creditsBalance,
-            amountPaid: amount
-          }))
-
+        if (creditsToAdd <= 0) {
+          console.error('[Stripe Webhook] Créditos não resolvidos para compra — pagamento recebido sem crédito.', {
+            eventId: stripeEvent.id,
+            profileId,
+            customerId,
+            tier
+          })
           await runNonBlocking(NotificationService.notifyAdmins({
             type: 'admin_credit_purchase',
-            title: 'Compra de Créditos',
-            summary: `${updated.name || 'Um usuário'} comprou ${creditsToAdd} crédito${creditsToAdd === 1 ? '' : 's'}.`,
-            details: {
-              userName: updated.name,
-              userEmail: updated.email,
-              userAvatar: (updated as any).avatar,
-              creditsAdded: creditsToAdd,
-              newBalance: updated.creditsBalance
-            },
-            metadata: { profileId: updated._id ? updated._id.toString() : profileId }
+            title: 'Compra de Créditos sem crédito aplicado',
+            summary: `Pagamento recebido (tier: ${tier || 'desconhecido'}) sem conseguir resolver a quantidade de créditos. Verifique o Price ID no Stripe.`,
+            details: { profileId: profileId || null, customerId: customerId || null, tier: tier || null, eventId: stripeEvent.id },
+            metadata: { profileId: profileId || undefined }
           }))
+        } else {
+          const query = profileId ? { _id: profileId } : { stripeCustomerId: customerId }
+
+          const updated = await Profile.findOneAndUpdate(
+            query,
+            {
+              $inc: { creditsBalance: creditsToAdd },
+              $set: { stripeCustomerId: customerId }
+            },
+            { returnDocument: 'after' }
+          )
+          console.log('Profile updated (credits):', { creditsToAdd, email: updated?.email })
+
+          if (updated?.email) {
+            const amount = session.amount_total ? (session.amount_total / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'R$ 0,00'
+            await runNonBlocking(QueueService.publish('SEND_EMAIL_BUY_CREDIT', {
+              userEmail: updated.email,
+              userName: updated.name,
+              creditsAdded: creditsToAdd,
+              newBalance: updated.creditsBalance,
+              amountPaid: amount
+            }))
+
+            await runNonBlocking(NotificationService.notifyAdmins({
+              type: 'admin_credit_purchase',
+              title: 'Compra de Créditos',
+              summary: `${updated.name || 'Um usuário'} comprou ${creditsToAdd} crédito${creditsToAdd === 1 ? '' : 's'}.`,
+              details: {
+                userName: updated.name,
+                userEmail: updated.email,
+                userAvatar: (updated as any).avatar,
+                creditsAdded: creditsToAdd,
+                newBalance: updated.creditsBalance
+              },
+              metadata: { profileId: updated._id ? updated._id.toString() : profileId }
+            }))
+          }
         }
       }
     }
@@ -241,7 +267,7 @@ export default defineEventHandler(async (event) => {
         const subscription = await stripe.subscriptions.retrieve(subscriptionId as string)
         const priceId = subscription.items.data?.[0]?.price?.id
         const plan = getPlanByPriceId(priceId || '')
-        const credits = plan === 'premium' ? 9999 : (plan === 'starter' ? 5 : 0)
+        const credits = planFranchiseCredits(plan || 'free')
 
         if (plan) {
           const profile = await Profile.findOne({ stripeCustomerId: customerId })
@@ -249,17 +275,9 @@ export default defineEventHandler(async (event) => {
             ? new Date(subscription.current_period_end * 1000)
             : null
 
-          let novoCreditsBalance = credits
-
-          if (profile) {
-            // Calcular a preservação de créditos avulsos (add-ons)
-            const oldPlan = profile.subscriptionPlan
-            const oldPlanCredits = oldPlan === 'premium' ? 9999 : (oldPlan === 'starter' ? 5 : 1)
-            const saldoLiquido = profile.creditsBalance - profile.creditsUsed
-            const franquiaExpiravel = Math.max(0, oldPlanCredits - profile.creditsUsed)
-            const avulsosRestantes = Math.max(0, saldoLiquido - franquiaExpiravel)
-            novoCreditsBalance = credits + avulsosRestantes
-          }
+          // Franquia do novo ciclo + créditos avulsos preservados (mesma
+          // regra do checkout — ver `preservedPurchasedCredits`).
+          const novoCreditsBalance = credits + preservedPurchasedCredits(profile)
 
           const updated = await Profile.findOneAndUpdate(
             { stripeCustomerId: customerId },

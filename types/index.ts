@@ -76,8 +76,9 @@ export interface ProfileDTO {
   setupWizardSkippedAt?: Date,
   googleIntegration?: {
     email?: string
-    accessToken?: string
-    refreshToken?: string
+    // Tokens do Google NUNCA vêm para o front (ver server/utils/profile-dto.ts).
+    // `connected` indica apenas que há um refreshToken válido no servidor.
+    connected?: boolean
     expiryDate?: number
     driveFolderId?: string
     driveProposalsFolderId?: string

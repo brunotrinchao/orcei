@@ -79,6 +79,9 @@ export enum ProposalStatus {
   /** Aceita: Proposta formalmente aprovada/aceita pelo cliente (com contrato assinado ou aceite digital) */
   ACCEPTED = 'accepted',
 
+  /** Recusada: Cliente recusou a proposta dentro do prazo de validade */
+  REJECTED = 'rejected',
+
   /** Expirada: Prazo de validade da proposta encerrou sem a aprovação do cliente */
   EXPIRED = 'expired'
 }

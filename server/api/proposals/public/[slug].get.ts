@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { isValidProposalToken } from '../../../utils/token-compare'
 import { ProposalService } from '../../../services/ProposalService'
 import { processVariables } from '../../../utils/variables'
 import { checkRateLimit } from '../../../utils/rate-limit'
@@ -50,7 +50,7 @@ export default defineEventHandler(async (event) => {
   
   const tokenStr = String(token || '')
   const propTokenStr = String(proposal.token || '')
-  const hasValidToken = propTokenStr && tokenStr && propTokenStr.length === tokenStr.length && timingSafeEqual(Buffer.from(propTokenStr), Buffer.from(tokenStr))
+  const hasValidToken = isValidProposalToken(propTokenStr, tokenStr)
 
   if (isPreviewRequest) {
     // Se for preview, PRECISA estar logado e ser o dono OU ter o token correto na URL

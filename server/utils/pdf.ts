@@ -32,17 +32,91 @@ const sanitizeOptions = {
  * Converte uma URL de imagem remota para um data URI base64.
  * Necessário porque o Puppeteer bloqueia carregamento de URLs externas
  * nos templates de headerTemplate/footerTemplate.
+ * Com timeout (10s) e teto de 5 MB — antes, um `fetch` sem timeout podia
+ * travar a geração do PDF indefinidamente.
  */
+const FETCH_IMAGE_TIMEOUT_MS = 10_000
+const FETCH_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+
 async function fetchImageAsBase64(url: string): Promise<string | null> {
   try {
-    const response = await fetch(url)
+    const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_IMAGE_TIMEOUT_MS) })
     if (!response.ok) return null
     const arrayBuffer = await response.arrayBuffer()
+    if (arrayBuffer.byteLength > FETCH_IMAGE_MAX_BYTES) return null
     const buffer = Buffer.from(arrayBuffer)
     const contentType = response.headers.get('content-type') || 'image/png'
     return `data:${contentType};base64,${buffer.toString('base64')}`
   } catch {
     return null
+  }
+}
+
+/**
+ * Gerenciamento do ciclo de vida do Chromium para geração de PDF.
+ *
+ * ANTES: cada gerador (`generateProposalPdfBuffer`, `generatePdfFromHtml`,
+ * `generateReportPdfBuffer`) tinha seu próprio bloco de `launch` e chamava
+ * `browser.close()` só no caminho feliz — qualquer erro em `setContent()` /
+ * `page.pdf()` vazava processo e memória no serverless, sem timeout e sem
+ * limite de concorrência.
+ *
+ * AGORA: `withBrowser()` centraliza o launch, garante o `close()` em
+ * `finally` e limita a 2 browsers simultâneos (fila simples). Timeout de
+ * página: 60s.
+ */
+const PDF_PAGE_TIMEOUT_MS = 60_000
+const MAX_CONCURRENT_PDF_BROWSERS = 2
+
+let activePdfBrowsers = 0
+const pdfBrowserWaiters: Array<() => void> = []
+
+async function acquirePdfBrowserSlot(): Promise<void> {
+  if (activePdfBrowsers < MAX_CONCURRENT_PDF_BROWSERS) {
+    activePdfBrowsers++
+    return
+  }
+  await new Promise<void>((resolve) => pdfBrowserWaiters.push(resolve))
+  activePdfBrowsers++
+}
+
+function releasePdfBrowserSlot(): void {
+  activePdfBrowsers = Math.max(0, activePdfBrowsers - 1)
+  const next = pdfBrowserWaiters.shift()
+  if (next) next()
+}
+
+async function launchPdfBrowser(): Promise<any> {
+  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL
+
+  if (isProd) {
+    const puppeteerCore = await import('puppeteer-core').then(m => m.default || m)
+    const chromium = await import('@sparticuz/chromium').then(m => m.default || m)
+
+    return await puppeteerCore.launch({
+      args: chromium.args,
+      defaultViewport: chromium.defaultViewport,
+      executablePath: await chromium.executablePath(),
+      headless: chromium.headless,
+    })
+  }
+
+  const puppeteer = await import('puppeteer').then(m => m.default || m)
+  return await puppeteer.launch({ headless: true, args: ['--no-sandbox'] })
+}
+
+async function withBrowser<T>(fn: (browser: any) => Promise<T>): Promise<T> {
+  await acquirePdfBrowserSlot()
+  const browser = await launchPdfBrowser()
+  try {
+    return await fn(browser)
+  } finally {
+    try {
+      await browser.close()
+    } catch {
+      // Fechamento é best-effort: o erro original (se houver) prevalece.
+    }
+    releasePdfBrowserSlot()
   }
 }
 
@@ -226,66 +300,33 @@ export async function generateProposalPdfBuffer(proposal: any, profile: any, app
     buildPdfHeaderHtml(profile, appName),
     buildPdfFooterHtml(profile, appName)
   ])
-  
-  let browser
-  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL
-  
-  if (isProd) {
-    const puppeteerCore = await import('puppeteer-core').then(m => m.default || m)
-    const chromium = await import('@sparticuz/chromium').then(m => m.default || m)
-    
-    browser = await puppeteerCore.launch({
-      args: chromium.args,
-      defaultViewport: chromium.defaultViewport,
-      executablePath: await chromium.executablePath(),
-      headless: chromium.headless,
-    })
-  } else {
-    const puppeteer = await import('puppeteer').then(m => m.default || m)
-    browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] })
-  }
 
-  const page = await browser.newPage()
-  await page.setContent(htmlContent)
-  const pdf = await page.pdf({
-    format: 'A4',
-    printBackground: true,
-    displayHeaderFooter: true,
-    headerTemplate,
-    footerTemplate,
-    margin: { top: '120px', bottom: '80px', left: '40px', right: '40px' }
+  return await withBrowser(async (browser) => {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(PDF_PAGE_TIMEOUT_MS)
+    await page.setContent(htmlContent, { timeout: PDF_PAGE_TIMEOUT_MS })
+    return await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      displayHeaderFooter: true,
+      headerTemplate,
+      footerTemplate,
+      margin: { top: '120px', bottom: '80px', left: '40px', right: '40px' }
+    })
   })
-  await browser.close()
-  return pdf
 }
 
 export async function generatePdfFromHtml(htmlContent: string): Promise<Buffer> {
-  let browser
-  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL
-
-  if (isProd) {
-    const puppeteerCore = await import('puppeteer-core').then(m => m.default || m)
-    const chromium = await import('@sparticuz/chromium').then(m => m.default || m)
-
-    browser = await puppeteerCore.launch({
-      args: chromium.args,
-      defaultViewport: chromium.defaultViewport,
-      executablePath: await chromium.executablePath(),
-      headless: chromium.headless,
+  const pdf = await withBrowser(async (browser) => {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(PDF_PAGE_TIMEOUT_MS)
+    await page.setContent(htmlContent, { timeout: PDF_PAGE_TIMEOUT_MS })
+    return await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '40px', bottom: '40px', left: '40px', right: '40px' }
     })
-  } else {
-    const puppeteer = await import('puppeteer').then(m => m.default || m)
-    browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] })
-  }
-
-  const page = await browser.newPage()
-  await page.setContent(htmlContent)
-  const pdf = await page.pdf({
-    format: 'A4',
-    printBackground: true,
-    margin: { top: '40px', bottom: '40px', left: '40px', right: '40px' }
   })
-  await browser.close()
   return pdf as Buffer
 }
 
@@ -513,34 +554,17 @@ export async function generateReportPdfBuffer(report: any, profile: any, appName
     buildPdfFooterHtml(profile, appName)
   ])
 
-  let browser
-  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL
-
-  if (isProd) {
-    const puppeteerCore = await import('puppeteer-core').then(m => m.default || m)
-    const chromium = await import('@sparticuz/chromium').then(m => m.default || m)
-
-    browser = await puppeteerCore.launch({
-      args: chromium.args,
-      defaultViewport: chromium.defaultViewport,
-      executablePath: await chromium.executablePath(),
-      headless: chromium.headless,
+  return await withBrowser(async (browser) => {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(PDF_PAGE_TIMEOUT_MS)
+    await page.setContent(htmlContent, { timeout: PDF_PAGE_TIMEOUT_MS })
+    return await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      displayHeaderFooter: true,
+      headerTemplate,
+      footerTemplate,
+      margin: { top: '120px', bottom: '80px', left: '40px', right: '40px' }
     })
-  } else {
-    const puppeteer = await import('puppeteer').then(m => m.default || m)
-    browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] })
-  }
-
-  const page = await browser.newPage()
-  await page.setContent(htmlContent)
-  const pdf = await page.pdf({
-    format: 'A4',
-    printBackground: true,
-    displayHeaderFooter: true,
-    headerTemplate,
-    footerTemplate,
-    margin: { top: '120px', bottom: '80px', left: '40px', right: '40px' }
   })
-  await browser.close()
-  return pdf
 }

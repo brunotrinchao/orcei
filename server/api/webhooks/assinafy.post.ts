@@ -1,13 +1,69 @@
 import { Proposal } from '../../models/Proposal'
 import { ProposalHistory } from '../../models/ProposalHistory'
 import { NotificationService } from '../../services/NotificationService'
+import { AssinafyService } from '../../services/AssinafyService'
+import { verifyAssinafyWebhookSignature } from '../../utils/assinafy-webhook'
+
+/**
+ * Autenticação do webhook Assinafy — Standard Webhooks.
+ *
+ * Contrato de entrega: POST JSON para o endpoint cadastrado no painel
+ * (Integrações > Webhooks). Resposta 2xx = sucesso; sem 2xx a Assinafy
+ * retenta até 6 vezes, e o endpoint é pausado após 10 falhas consecutivas.
+ *
+ * Verificação (ver `server/utils/assinafy-webhook.ts`):
+ * - header `webhook-signature`: entradas `v1,<assinatura base64>`
+ *   separadas por espaço; basta UMA conferir.
+ * - headers `webhook-id` (ID da mensagem, idêntico em retries) e
+ *   `webhook-timestamp` (Unix, segundos).
+ * - conteúdo assinado: `{webhook-id}.{webhook-timestamp}.{corpo cru}`.
+ * - algoritmo: HMAC-SHA256 com a chave decodificada do segredo
+ *   (`whsec_` + base64), resultado em base64.
+ * - replay: timestamp a mais de 5 min do relógio do servidor → 401.
+ *
+ * O segredo é o valor `whsec_...` gerado no painel da Assinafy e deve ser
+ * o mesmo em `ASSINAFY_WEBHOOK_SECRET` no .env/Vercel. Sem ele, o webhook
+ * responde 401 (fail closed). NÃO há fallback para `x-assinafy-signature`
+ * (HMAC hex) nem `x-assinafy-secret`: esses formatos nunca foram o formato
+ * real da Assinafy.
+ */
 
 export default defineEventHandler(async (event) => {
+  const config = useRuntimeConfig()
+  const webhookSecret = config.assinafyWebhookSecret || ''
+
+  // Fail closed: sem segredo configurado, nenhum evento é aceito.
+  if (!webhookSecret) {
+    console.error('[Assinafy Webhook] ASSINAFY_WEBHOOK_SECRET não configurado — evento rejeitado.')
+    throw createError({ statusCode: 401, statusMessage: 'Webhook não configurado' })
+  }
+
+  // Corpo cru é necessário para verificar a assinatura (o conteúdo
+  // assinado usa o corpo exatamente como recebido — nunca re-serializar).
+  const rawBody = await readRawBody(event)
+  if (!rawBody) {
+    throw createError({ statusCode: 400, statusMessage: 'Corpo da requisição vazio' })
+  }
+  // `webhook-id` é idêntico em retries: logado para observabilidade/
+  // deduplicação (não há store de dedup neste endpoint).
+  const webhookId = getHeader(event, 'webhook-id')
+  const isValid = verifyAssinafyWebhookSignature({
+    signature: getHeader(event, 'webhook-signature'),
+    webhookId,
+    webhookTimestamp: getHeader(event, 'webhook-timestamp'),
+    rawBody,
+    secret: webhookSecret
+  })
+  if (!isValid) {
+    console.warn('[Assinafy Webhook] Assinatura inválida ou timestamp fora da tolerância.', { webhookId })
+    throw createError({ statusCode: 401, statusMessage: 'Assinatura do webhook inválida' })
+  }
+
   setResponseStatus(event, 200)
 
   let payload: any
   try {
-    payload = await readBody(event)
+    payload = JSON.parse(rawBody)
   } catch (e) {
     console.error('[Assinafy Webhook] Erro ao ler corpo da requisição:', e)
     return { received: false, error: 'Corpo da requisição inválido' }
@@ -16,8 +72,6 @@ export default defineEventHandler(async (event) => {
   if (!payload) {
     return { received: true, note: 'Payload vazio' }
   }
-
-  console.log('[Assinafy Webhook] Evento recebido:', JSON.stringify(payload))
 
   const eventType = (
     payload.event ||
@@ -157,6 +211,36 @@ export default defineEventHandler(async (event) => {
     eventType.includes('signed') ||
     eventType === 'completed'
   ) {
+    // Revalidação: o payload do webhook, por si só, NÃO prova a assinatura.
+    // Confirma o status real do documento na Assinafy (GET autenticado)
+    // antes de marcar a proposta como aceita. Sem confirmação, nada muda.
+    // Sem ASSINAFY_API_KEY configurada não há como revalidar — nesse caso
+    // o evento é apenas registrado e a assinatura NÃO é aplicada.
+    let verifiedSigned = false
+    if (documentId && !String(documentId).startsWith('doc_assinafy_')) {
+      try {
+        const doc = await AssinafyService.getDocument(documentId)
+        const docStatus = String(doc?.status || '').toLowerCase()
+        const signers = doc?.assignment?.signers || []
+        verifiedSigned =
+          docStatus === 'signed' ||
+          docStatus === 'completed' ||
+          doc?.is_closed === true ||
+          (signers.length > 0 && signers.every((s: any) => s.completed))
+      } catch (verifyErr) {
+        console.error('[Assinafy Webhook] Falha ao revalidar documento na Assinafy:', verifyErr)
+      }
+    }
+    if (!verifiedSigned) {
+      console.warn('[Assinafy Webhook] Assinatura NÃO confirmada na Assinafy para o documento:', documentId)
+      return {
+        received: true,
+        event: 'signer_signed_document',
+        status: 'pending_verification',
+        note: 'Assinatura não confirmada na Assinafy — status não alterado'
+      }
+    }
+
     proposal.signature = proposal.signature || {}
     proposal.signature.status = 'signed'
     proposal.signature.signedAt = new Date()

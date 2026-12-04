@@ -1,5 +1,6 @@
 import { ProfileService } from '../../services/ProfileService'
 import { sanitizeError } from '../../utils/error-handler'
+import { getConfiguredPriceCredits } from '../../utils/stripe-pricing'
 
 export default defineEventHandler(async (event) => {
   const session = await getUserSession(event)
@@ -12,47 +13,76 @@ export default defineEventHandler(async (event) => {
   const { tier, type = 'subscription' } = body
 
   if (!tier) throw createError({ statusCode: 400, statusMessage: 'Tier is required' })
+  if (type !== 'subscription' && type !== 'credits') {
+    throw createError({ statusCode: 400, statusMessage: 'Tipo de checkout inválido' })
+  }
 
   const config = useRuntimeConfig()
-  let priceId = null
+  const stripe = useStripe()
+  let priceId: string | null = null
   let mode: 'subscription' | 'payment' = 'subscription'
 
   if (type === 'subscription') {
-    priceId = tier === 'premium_monthly' ? config.public.stripePriceMonthly
-            : tier === 'premium_annual' ? config.public.stripePriceAnnual
-            : tier === 'starter' ? config.public.stripeStarterPriceId
-            : tier === 'premium' ? config.public.stripePremiumPriceId : null
-    
-    // If not found in config, check if tier looks like a Stripe Price ID
-    if (!priceId && tier.startsWith('price_')) {
-      priceId = tier
+    // Whitelist server-side: só tiers lógicos conhecidos, mapeados para os
+    // preços configurados em env. Um `price_` arbitrário NÃO é aceito aqui.
+    const subscriptionPrices: Record<string, string | undefined> = {
+      premium_monthly: config.public.stripePriceMonthly,
+      premium_annual: config.public.stripePriceAnnual,
+      starter: config.public.stripeStarterPriceId,
+      premium: config.public.stripePremiumPriceId
     }
+    priceId = subscriptionPrices[tier] || null
     mode = 'subscription'
   } else {
-    priceId = tier === 'single_credit' ? config.public.stripePriceSingle
-            : tier === 'starter_pack' ? config.public.stripeCredits10PriceId
-            : tier === 'pro_pack' ? (config.public.stripePremiumPriceId || 'price_mock_pro_pack')
-            : tier === 'agency_pack' ? (config.public.stripePriceAnnual || 'price_mock_agency_pack')
-            : tier === 'credits_5' ? config.public.stripeCredits5PriceId
-            : tier === 'credits_10' ? config.public.stripeCredits10PriceId : null
+    // Pacotes avulsos de créditos: só tiers lógicos com preço configurado.
+    // pro_pack (30 créditos) e agency_pack (100) NÃO têm preço em env —
+    // antes eles caíam em stripePremiumPriceId / stripePriceAnnual (preços
+    // de ASSINATURA) ou 'price_mock_*'. Sem preço one-time configurado, o
+    // checkout é rejeitado: crie o preço no Stripe (ele passa a ser listado
+    // em /api/stripe/plans e o front envia o `price_` direto, validado
+    // abaixo) ou configure o preço correspondente em env.
+    const creditPrices: Record<string, string | undefined> = {
+      single_credit: config.public.stripePriceSingle,
+      starter_pack: config.public.stripeCredits10PriceId,
+      credits_10: config.public.stripeCredits10PriceId,
+      credits_5: config.public.stripeCredits5PriceId
+    }
+    priceId = creditPrices[tier] || null
 
-    // If not found in config, check if tier looks like a Stripe Price ID
-    if (!priceId && tier.startsWith('price_')) {
+    // Fluxo dinâmico: o front envia o `price_` listado em /api/stripe/plans.
+    // O preço é validado no Stripe antes de criar a sessão: precisa estar
+    // ativo, ser one-time e ter créditos resolvíveis (metadata ou env).
+    if (!priceId && typeof tier === 'string' && tier.startsWith('price_')) {
+      let verified = false
+      try {
+        const price = await stripe.prices.retrieve(tier, { expand: ['product'] })
+        const product = price?.product as any
+        const credits = parseInt(product?.metadata?.credits || price?.metadata?.credits || '', 10)
+        const configuredCredits = getConfiguredPriceCredits(config, tier)
+        verified = !!price?.active && price?.type === 'one_time' &&
+          (configuredCredits !== null || (Number.isFinite(credits) && credits > 0))
+      } catch (verifyErr) {
+        console.error('[Stripe Checkout] Falha ao verificar Price ID:', tier, verifyErr)
+      }
+      if (!verified) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'Preço inválido ou não configurado para compra avulsa de créditos.'
+        })
+      }
       priceId = tier
     }
     mode = 'payment'
   }
 
-  if (!priceId || priceId.includes('mock_')) {
-    throw createError({ 
-      statusCode: 400, 
-      statusMessage: `Configuração de preço ausente ou modo local não configurado para o pacote: ${tier}. Configure as variáveis NUXT_PUBLIC_STRIPE_... no seu arquivo .env para testar pagamentos.` 
+  if (!priceId) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: `Pacote desconhecido ou preço não configurado: ${tier}. Configure as variáveis NUXT_PUBLIC_STRIPE_... no seu arquivo .env para testar pagamentos.`
     })
   }
 
   try {
-    const stripe = useStripe()
-    
     const sessionParams: any = {
       customer: profile.stripeCustomerId || undefined,
       customer_email: profile.stripeCustomerId ? undefined : profile.email,

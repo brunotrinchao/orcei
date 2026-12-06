@@ -1,6 +1,6 @@
-import { ref, computed, onMounted } from 'vue'
-import { 
-  Zap, CheckCircle2, Loader2, ArrowRight, Download, 
+import { ref, computed, onMounted, watch } from 'vue'
+import {
+  Zap, CheckCircle2, Loader2, ArrowRight, Download,
   ShieldAlert, ShieldCheck, Award, MessageSquare, AlertCircle, ShoppingBag, Coins,
   Sparkles, FileText, UserPlus, Wand2, BookOpen, ReceiptText, ChevronRight, Info
 } from 'lucide-vue-next'
@@ -58,6 +58,47 @@ export function usePlanosPage() {
   const route = useRoute()
   const success = computed(() => route.query.success === 'true')
   const canceled = computed(() => route.query.canceled === 'true')
+
+  // --- Retorno ao checkout (vindo de "Comprar" na landing) ---
+  // A landing manda o visitante para /auth/cadastro?redirect=/planos?pack=<id>&checkout=1.
+  // Depois do login (e do onboarding, para conta nova), ele cai aqui: mostramos
+  // qual pacote ele vai comprar e iniciamos o checkout Stripe daquele pacote,
+  // pelo mesmo handleAction() de sempre. Se o pacote não existir ou o checkout
+  // falhar, o banner fica visível com a opção de tentar de novo.
+  const checkoutAutoStarted = ref(false)
+  const pendingCheckoutPack = computed(() => {
+    if (route.query.checkout !== '1') return null
+    const packId = route.query.pack
+    if (typeof packId !== 'string' || !packId) return null
+    return packages.value.find(p => p.id === packId) || null
+  })
+  const pendingCheckoutUnknown = computed(() => {
+    if (route.query.checkout !== '1') return false
+    const packId = route.query.pack
+    if (typeof packId !== 'string' || !packId) return false
+    return !pendingPackages.value && !packages.value.some(p => p.id === packId)
+  })
+
+  async function startPendingCheckout() {
+    const pack = pendingCheckoutPack.value
+    if (!pack) return
+    await handleAction(pack.id)
+  }
+
+  function clearPendingCheckout() {
+    navigateTo('/planos', { replace: true })
+  }
+
+  watch(
+    () => pendingCheckoutPack.value,
+    (pack) => {
+      if (pack && !checkoutAutoStarted.value) {
+        checkoutAutoStarted.value = true
+        startPendingCheckout()
+      }
+    },
+    { immediate: true }
+  )
 
   const { data: history, refresh: refreshInvoices, pending: pendingHistory } = useLazyFetch<any[]>('/api/stripe/invoices')
 
@@ -142,6 +183,10 @@ export function usePlanosPage() {
     handleAction,
     success,
     canceled,
+    pendingCheckoutPack,
+    pendingCheckoutUnknown,
+    startPendingCheckout,
+    clearPendingCheckout,
     history,
     refreshInvoices,
     pendingHistory,

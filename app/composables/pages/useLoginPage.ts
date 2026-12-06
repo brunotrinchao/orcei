@@ -6,6 +6,9 @@ export function useLoginPage() {
   const { data: systemInfo } = useFetch<any>('/api/system/status', { key: 'system-status' })
   const { notify } = useAlerts()
   const { login } = useGoogleLogin()
+  // Quem veio com destino explícito (ex.: "Entrar" a partir do cadastro com
+  // um checkout pendente) segue para ele depois do login, em vez do dashboard.
+  const { redirect } = usePostAuthRedirect()
 
   const acceptedTerms = ref(false)
   const isLoggingIn = ref(false)
@@ -21,7 +24,7 @@ export function useLoginPage() {
       const result = await login()
       if (result === 'success') {
         await refreshSession()
-        await navigateTo('/dashboard')
+        await navigateTo(redirect.value || '/dashboard')
       } else if (result === 'blocked') {
         notify('Pop-up bloqueado', 'Seu navegador bloqueou a janela de login do Google. Permita pop-ups para este site e tente novamente.')
       } else if (result === 'error') {
@@ -34,7 +37,7 @@ export function useLoginPage() {
 
   watchEffect(() => {
     if (loggedIn.value) {
-      navigateTo('/dashboard')
+      navigateTo(redirect.value || '/dashboard')
     }
   })
 

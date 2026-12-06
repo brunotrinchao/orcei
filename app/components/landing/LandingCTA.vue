@@ -29,7 +29,7 @@ const { getAppUrl, isExternalUrl } = useAppUrl()
       <!-- Botão CTA Principal -->
       <div class="inline-flex flex-col items-center gap-3">
         <NuxtLink
-          :href="getAppUrl('/auth/login')"
+          :href="getAppUrl('/auth/cadastro')"
           :external="isExternalUrl()"
           target="_self"
           class="inline-flex items-center gap-2.5 bg-[#0870f8] hover:bg-[#0055c8] text-white px-10 py-4.5 rounded-2xl font-black text-lg transition duration-300 shadow-[0_8px_30px_rgba(8,112,248,0.4)] hover:-translate-y-0.5 group"

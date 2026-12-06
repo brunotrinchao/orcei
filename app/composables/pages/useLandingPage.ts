@@ -85,7 +85,7 @@ export function useLandingPage() {
               '@id': `${siteUrl}/#website`,
               'url': siteUrl,
               'name': 'Orcei Fácil',
-              'description': 'Software de orçamento com IA para freelancers e autônomos brasileiros',
+              'description': 'Software de orçamento com inteligência artificial para freelancers e autônomos brasileiros',
               'publisher': { '@id': `${siteUrl}/#organization` },
               'inLanguage': 'pt-BR'
             },
@@ -116,14 +116,14 @@ export function useLandingPage() {
               '@id': `${siteUrl}/#product`,
               'name': 'Orcei Fácil — Software de Orçamento com IA',
               'image': ogImageUrl,
-              'description': 'Software de orçamento com IA para freelancers, autônomos e pequenas empresas. Crie propostas comerciais profissionais, envie por link e feche mais clientes.',
+              'description': 'Software de orçamento com inteligência artificial para freelancers, autônomos e pequenas empresas. Crie propostas comerciais profissionais, envie por link e feche mais clientes.',
               'brand': { '@id': `${siteUrl}/#organization` },
               'offers': {
                 '@type': 'AggregateOffer',
                 'priceCurrency': 'BRL',
                 'lowPrice': '0.00',
-                'highPrice': '29.90',
-                'offerCount': '3',
+                'highPrice': '149.00',
+                'offerCount': '5',
                 'offers': [
                   {
                     '@type': 'Offer',
@@ -136,18 +136,36 @@ export function useLandingPage() {
                   },
                   {
                     '@type': 'Offer',
-                    'name': 'Plano Avulso — Créditos de IA',
-                    'description': 'Pacote de créditos para usar a IA sem mensalidade',
-                    'price': '15.00',
+                    'name': 'Crédito Avulso — 1 crédito',
+                    'description': '1 orçamento ou relatório com IA, sem mensalidade. Créditos vitalícios.',
+                    'price': '5.99',
                     'priceCurrency': 'BRL',
                     'url': `${siteUrl}/planos`,
                     'availability': 'https://schema.org/InStock'
                   },
                   {
                     '@type': 'Offer',
-                    'name': 'Plano Profissional Mensal',
-                    'description': 'Orçamentos ilimitados com IA, PDF e catálogo de serviços',
-                    'price': '29.90',
+                    'name': 'Pacote Starter — 10 créditos',
+                    'description': '10 orçamentos ou relatórios com IA, sem mensalidade. Créditos vitalícios.',
+                    'price': '29.00',
+                    'priceCurrency': 'BRL',
+                    'url': `${siteUrl}/planos`,
+                    'availability': 'https://schema.org/InStock'
+                  },
+                  {
+                    '@type': 'Offer',
+                    'name': 'Pacote Profissional — 30 créditos',
+                    'description': '30 orçamentos ou relatórios com IA, sem mensalidade. Créditos vitalícios.',
+                    'price': '69.00',
+                    'priceCurrency': 'BRL',
+                    'url': `${siteUrl}/planos`,
+                    'availability': 'https://schema.org/InStock'
+                  },
+                  {
+                    '@type': 'Offer',
+                    'name': 'Pacote Agência — 100 créditos',
+                    'description': '100 orçamentos ou relatórios com IA, sem mensalidade. Créditos vitalícios.',
+                    'price': '149.00',
                     'priceCurrency': 'BRL',
                     'url': `${siteUrl}/planos`,
                     'availability': 'https://schema.org/InStock'

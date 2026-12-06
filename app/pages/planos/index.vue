@@ -19,6 +19,10 @@ const {
   handleAction,
   success,
   canceled,
+  pendingCheckoutPack,
+  pendingCheckoutUnknown,
+  startPendingCheckout,
+  clearPendingCheckout,
   history,
   refreshInvoices,
   pendingHistory,
@@ -67,6 +71,41 @@ const {
         </div>
       </div>
      </PageHeader>
+
+    <!-- Retorno ao checkout (vindo de "Comprar" na landing) -->
+    <div
+      v-if="pendingCheckoutPack"
+      class="bg-[#e9f3ff] dark:bg-blue-950/40 border border-[#0870f8]/30 p-4 sm:p-5 rounded-[.5rem] flex flex-col sm:flex-row sm:items-center gap-4"
+    >
+      <div class="flex items-start gap-3 flex-1 min-w-0">
+        <ShoppingBag class="w-5 h-5 text-[#0870f8] shrink-0 mt-0.5" />
+        <div class="min-w-0">
+          <p class="text-sm font-semibold text-gray-900 dark:text-white">
+            Você vai comprar: {{ pendingCheckoutPack.name }} — {{ pendingCheckoutPack.price }} · {{ pendingCheckoutPack.credits }} {{ pendingCheckoutPack.credits === 1 ? 'crédito' : 'créditos' }}
+          </p>
+          <p class="text-xs text-muted mt-1 leading-relaxed">
+            Você será levado ao pagamento seguro do Stripe. Créditos vitalícios, sem mensalidade.
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <BaseButton :disabled="!!isLoading" @click="startPendingCheckout">
+          <Loader2 v-if="isLoading" class="w-4 h-4 animate-spin mr-2" />
+          Continuar para o pagamento
+        </BaseButton>
+        <button type="button" class="text-xs font-medium text-muted hover:text-gray-900 dark:hover:text-white transition-colors cursor-pointer" @click="clearPendingCheckout">
+          Escolher outro pacote
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-else-if="pendingCheckoutUnknown"
+      class="bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-900/50 p-4 rounded-[.5rem] flex items-center gap-3 text-orange-700 dark:text-orange-300"
+    >
+      <AlertCircle class="w-5 h-5 shrink-0 text-orange-500" />
+      <p class="text-sm font-medium">Não encontramos o pacote selecionado. Escolha um pacote abaixo.</p>
+    </div>
 
     <!-- Banners de Notificação Stripe -->
     <div v-if="success" class="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 p-4 rounded-[.5rem] flex items-center gap-3 text-emerald-700 dark:text-emerald-300">
@@ -212,6 +251,7 @@ const {
           :key="pack.id"
           :class="[
             'relative flex flex-col rounded-[.5rem] transition-all',
+            pendingCheckoutPack?.id === pack.id ? 'ring-2 ring-[#0870f8]' : '',
             pack.highlight
               ? 'bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 border border-white/10 shadow-lg shadow-indigo-900/20 z-10'
               : 'bg-white dark:bg-gray-900 border border-line dark:border-gray-800 hover:shadow-md hover:border-gray-200 dark:hover:border-gray-700'

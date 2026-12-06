@@ -107,15 +107,25 @@ onUnmounted(() => {
               </span>
             </NuxtLink>
           </template>
-          <NuxtLink
-            v-else
-            :href="getAppUrl('/auth/login')"
-            :external="isExternalUrl()"
-            target="_self"
-            class="hidden sm:inline-flex bg-[#07111f] hover:bg-[#0c1424] text-white px-6 py-2.5 rounded-xl font-bold text-sm transition-all duration-300 shadow-md hover:scale-[1.02]"
-          >
-            Entrar
-          </NuxtLink>
+          <template v-else>
+            <NuxtLink
+              :href="getAppUrl('/auth/login')"
+              :external="isExternalUrl()"
+              target="_self"
+              class="hidden sm:inline-flex text-[#61708a] hover:text-[#0870f8] px-3 py-2.5 rounded-xl font-bold text-sm transition-colors"
+            >
+              Entrar
+            </NuxtLink>
+            <NuxtLink
+              :href="getAppUrl('/auth/cadastro')"
+              :external="isExternalUrl()"
+              target="_self"
+              class="inline-flex bg-[#0870f8] hover:bg-[#0055c8] text-white px-4 sm:px-6 py-2.5 rounded-xl font-bold text-sm transition-all duration-300 shadow-md hover:scale-[1.02] whitespace-nowrap"
+            >
+              <span class="sm:hidden">Começar grátis</span>
+              <span class="hidden sm:inline">Criar conta grátis</span>
+            </NuxtLink>
+          </template>
 
           <!-- Botão Menu Mobile -->
           <button
@@ -138,12 +148,20 @@ onUnmounted(() => {
           <a href="#faq" @click="scrollToSection($event, '#faq')" class="text-base font-semibold text-[#61708a] hover:text-[#0870f8] transition-colors py-1">FAQ</a>
           <a href="https://blog.orceifacil.com.br" class="text-base font-semibold text-[#61708a] hover:text-[#0870f8] transition-colors py-1">Blog</a>
         </nav>
-        <div class="pt-4 border-t border-gray-100" v-if="!loggedIn">
+        <div class="pt-4 border-t border-gray-100 space-y-3" v-if="!loggedIn">
+          <NuxtLink
+            :href="getAppUrl('/auth/cadastro')"
+            :external="isExternalUrl()"
+            target="_self"
+            class="w-full flex items-center justify-center bg-[#0870f8] hover:bg-[#0055c8] text-white py-3 rounded-xl font-bold text-sm"
+          >
+            Criar conta grátis
+          </NuxtLink>
           <NuxtLink
             :href="getAppUrl('/auth/login')"
             :external="isExternalUrl()"
             target="_self"
-            class="w-full flex items-center justify-center bg-[#07111f] text-white py-3 rounded-xl font-bold text-sm"
+            class="w-full flex items-center justify-center bg-[#f4f7fb] border border-[#dfe6f0] text-[#0c1424] py-3 rounded-xl font-bold text-sm"
           >
             Entrar
           </NuxtLink>
@@ -162,6 +180,25 @@ onUnmounted(() => {
     <!-- Rodapé Simplificado Minimalista -->
     <footer class="bg-white border-t border-[#dfe6f0] pt-12 pb-10 px-6 relative">
       <div class="max-w-7xl mx-auto">
+        <!-- CTA de Conversão no Rodapé -->
+        <div class="text-center mb-12">
+          <h2 class="text-2xl md:text-3xl font-black text-[#0c1424] tracking-tight">Seu próximo orçamento pronto em 2 minutos.</h2>
+          <p class="text-[#61708a] font-medium text-sm md:text-base mt-3">Grátis para começar — sem cartão de crédito.</p>
+          <div class="flex flex-col sm:flex-row items-center justify-center gap-3 mt-6">
+            <NuxtLink
+              :href="getAppUrl('/auth/cadastro')"
+              :external="isExternalUrl()"
+              target="_self"
+              class="inline-flex items-center justify-center bg-[#0870f8] hover:bg-[#0055c8] text-white px-8 py-3.5 rounded-2xl font-bold text-base transition-all duration-300 shadow-md hover:scale-[1.02]"
+            >
+              Criar conta grátis
+            </NuxtLink>
+            <a href="#pricing" @click="scrollToSection($event, '#pricing')" class="inline-flex items-center justify-center bg-[#f4f7fb] border border-[#dfe6f0] hover:border-[#61708a] text-[#0c1424] px-8 py-3.5 rounded-2xl font-bold text-base transition-all duration-300 cursor-pointer">
+              Ver preços
+            </a>
+          </div>
+        </div>
+
         <!-- Linha Superior do Rodapé: Logo, Descrição Curta e Voltar ao topo -->
         <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div class="flex flex-col md:flex-row items-start md:items-center gap-6 md:gap-10">

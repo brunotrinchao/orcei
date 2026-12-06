@@ -47,7 +47,7 @@ onMounted(() => {
 
         <!-- CTAs de Alta Conversão -->
         <div class="flex flex-col sm:flex-row gap-4 justify-center items-center mb-8">
-          <NuxtLink :href="getAppUrl('/auth/login')" :external="isExternalUrl()" target="_self"
+          <NuxtLink :href="getAppUrl('/auth/cadastro')" :external="isExternalUrl()" target="_self"
             class="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-[#0870f8] hover:bg-[#0055c8] text-white px-10 py-4 rounded-2xl font-bold text-lg transition-all duration-300 shadow-[0_10px_25px_-5px_rgba(8,112,248,0.35)] hover:shadow-[0_12px_30px_rgba(8,112,248,0.45)] hover:-translate-y-0.5 group">
             Criar meu primeiro orçamento grátis
             <ArrowRight class="w-5 h-5 transition-transform duration-300 group-hover:translate-x-1" />

@@ -15,6 +15,9 @@ const { getAppUrl, isExternalUrl } = useAppUrl()
         <p class="text-[#61708a] max-w-xl mx-auto mt-4 font-medium text-sm md:text-base">
           Escolha o pacote de créditos ideal para sua demanda. Créditos vitalícios, sem mensalidade.
         </p>
+        <p class="text-[#0870f8] max-w-xl mx-auto mt-2 font-bold text-sm">
+          Comece grátis: seu 1º orçamento não custa nada — pague só quando precisar de mais créditos.
+        </p>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
@@ -63,7 +66,7 @@ const { getAppUrl, isExternalUrl } = useAppUrl()
           </div>
 
           <NuxtLink
-            :href="getAppUrl('/auth/login')"
+            :href="getAppUrl('/auth/cadastro', { redirect: `/planos?pack=${pack.id}&checkout=1` })"
             :external="isExternalUrl()"
             target="_self"
             :class="[

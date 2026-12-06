@@ -1,6 +1,6 @@
 export default defineNuxtRouteMiddleware(async (to) => {
   const { loggedIn, user } = useUserSession()
-  
+
   // 1. Verificação de Modo Manutenção (Global)
   // Ignorar check para rota de manutenção, assets e administradores (condições síncronas baratas)
   if (to.path !== '/maintenance' && !to.path.startsWith('/_') && user.value?.role !== 'admin') {
@@ -38,9 +38,13 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   // Se já estiver logado:
   if (loggedIn.value) {
-    // Redireciona de auth/login para dashboard se logado
+    // Redireciona de auth/* para o destino explícito (ex.: ?redirect=/planos?pack=...
+    // vindo de um botão "Comprar" da landing) ou para o dashboard, como antes.
+    // Sem isso, um usuário logado que clicasse em "Comprar" perdia o pacote
+    // escolhido ao cair no dashboard.
     if (to.path.startsWith('/auth')) {
-      return navigateTo('/dashboard')
+      const redirect = resolvePostAuthRedirect(to.query.redirect ?? to.query.next)
+      return navigateTo(redirect || '/dashboard')
     }
 
     // Proteção de rotas admin
@@ -64,8 +68,11 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // Se o wizard NÃO foi concluído e tentar acessar qualquer outra rota:
     // Admin nunca é forçado ao onboarding (rotas /admin incluem a gestão);
     // o wizard é obrigatório apenas para usuários normais.
+    // O destino original é guardado em ?next= para o fim do wizard — sem
+    // isso, um retorno ao checkout (ex.: /planos?pack=...&checkout=1) se
+    // perdia neste ponto.
     if (userProfile && !isWizardCompleted && to.path !== '/onboarding' && !to.path.startsWith('/_') && !to.path.startsWith('/admin')) {
-      return navigateTo('/onboarding')
+      return navigateTo({ path: '/onboarding', query: { next: to.fullPath } })
     }
 
     // Se o wizard JÁ FOI concluído e tentar acessar /onboarding:

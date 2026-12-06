@@ -11,6 +11,7 @@ useHead({
 
 const {
   systemInfo,
+  siteUrl,
   acceptedTerms,
   isLoggingIn,
   onGoogleLoginClick,
@@ -18,6 +19,7 @@ const {
   ShieldCheck,
   Zap,
   ArrowRight,
+  ArrowLeft,
   Loader2,
 } = useLoginPage()
 </script>
@@ -29,9 +31,16 @@ const {
     <div class="flex-1 flex items-center justify-center p-6 md:p-12 relative z-10 bg-white dark:bg-gray-950">
       <div class="max-w-md w-full space-y-10">
 
+        <!-- Voltar para a página principal -->
+        <a :href="siteUrl" class="inline-flex items-center gap-1.5 text-xs font-bold text-gray-500 dark:text-gray-400 hover:text-[#0870f8] transition-colors">
+          <ArrowLeft class="w-4 h-4" /> Voltar para a página inicial
+        </a>
+
         <!-- Logo e Boas-vindas -->
         <div class="flex flex-col items-center md:items-start text-center md:text-left gap-4">
-          <AppLogo size="lg" />
+          <a :href="siteUrl" aria-label="Orcei Fácil — voltar para a página inicial">
+            <AppLogo size="lg" class="hover:opacity-90 transition-opacity cursor-pointer" />
+          </a>
           <div class="space-y-2 mt-4">
             <h1 class="text-3xl font-black text-gray-900 dark:text-white tracking-tight">Bem-vindo de volta!</h1>
             <p class="text-gray-500 dark:text-gray-400 font-medium">Faça login para continuar turbinando suas propostas com IA.</p>

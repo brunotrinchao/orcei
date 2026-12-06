@@ -1,5 +1,5 @@
-import { ref, watchEffect } from 'vue'
-import { Sparkles, ShieldCheck, Zap, ArrowRight, Loader2 } from 'lucide-vue-next'
+import { ref, computed, watchEffect } from 'vue'
+import { Sparkles, ShieldCheck, Zap, ArrowRight, ArrowLeft, Loader2 } from 'lucide-vue-next'
 
 export function useLoginPage() {
   const { loggedIn, fetch: refreshSession } = useUserSession()
@@ -9,6 +9,17 @@ export function useLoginPage() {
   // Quem veio com destino explícito (ex.: "Entrar" a partir do cadastro com
   // um checkout pendente) segue para ele depois do login, em vez do dashboard.
   const { redirect } = usePostAuthRedirect()
+  const config = useRuntimeConfig()
+
+  // Link de volta para a página principal. O siteUrl do runtime pode vir
+  // como localhost quando a variável não está configurada no ambiente —
+  // nesse caso usa o endereço público. (Mesmo padrão de useSignupPage.)
+  const siteUrl = computed(() => {
+    const raw = (config.public.siteUrl as string) || ''
+    return raw && !raw.includes('localhost') && !raw.includes('127.0.0.1')
+      ? raw
+      : 'https://orceifacil.com.br'
+  })
 
   const acceptedTerms = ref(false)
   const isLoggingIn = ref(false)
@@ -43,6 +54,7 @@ export function useLoginPage() {
 
   return {
     systemInfo,
+    siteUrl,
     acceptedTerms,
     isLoggingIn,
     onGoogleLoginClick,
@@ -50,6 +62,7 @@ export function useLoginPage() {
     ShieldCheck,
     Zap,
     ArrowRight,
+    ArrowLeft,
     Loader2,
   }
 }

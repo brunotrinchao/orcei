@@ -11,7 +11,8 @@ export interface RateLimitOptions {
 // Cache de instâncias Ratelimit por chave de configuração
 const rateLimiters = new Map<string, Ratelimit>()
 
-// Fallback in-memory para desenvolvimento (sem Redis configurado)
+// Fallback em memória: usado sem Redis configurado e quando o Upstash falha
+// (fail-open) — o endpoint não pode cair por causa do rate limiter.
 const inMemoryStore = new Map<string, { count: number; resetAt: number }>()
 
 function getInMemoryLimiter(key: string, max: number, windowMs: number): boolean {
@@ -62,11 +63,29 @@ export async function checkRateLimit(event: any, opts: RateLimitOptions): Promis
     return
   }
 
-  const { success } = await limiter.limit(identifier)
-  if (!success) {
-    throw createError({
-      statusCode: 429,
-      statusMessage: 'Muitas requisições. Tente novamente em breve.',
-    })
+  try {
+    const { success } = await limiter.limit(identifier)
+    if (!success) {
+      throw createError({
+        statusCode: 429,
+        statusMessage: 'Muitas requisições. Tente novamente em breve.',
+      })
+    }
+  } catch (err) {
+    // O 429 é decisão do limiter, não falha de infra: propaga.
+    if ((err as any)?.statusCode === 429) throw err
+    // Fail-open: Upstash fora do ar (DNS, timeout, rede, 5xx) não pode
+    // derrubar o endpoint — em produção o host do Redis está morto
+    // (ENOTFOUND key-shad-141143.upstash.io) e todo endpoint com
+    // checkRateLimit retornava 500. Cai para o limitador em memória,
+    // que mantém o 429 quando o limite é atingido de fato.
+    console.warn('[RateLimit] Upstash indisponível, usando fallback em memória:', (err as Error)?.message || err)
+    const allowed = getInMemoryLimiter(identifier, opts.max, opts.windowMs)
+    if (!allowed) {
+      throw createError({
+        statusCode: 429,
+        statusMessage: 'Muitas requisições. Tente novamente em breve.',
+      })
+    }
   }
 }

@@ -1,6 +1,6 @@
 import { Types } from 'mongoose'
-import { SupportTicket } from '../../../../models/SupportTicket'
-import { sendSupportReplyEmail } from '../../../../utils/email'
+import { SupportTicket } from '../../../../../models/SupportTicket'
+import { sendSupportReplyEmail } from '../../../../../utils/email'
 
 const MAX_MESSAGE = 2000
 

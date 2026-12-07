@@ -7,7 +7,7 @@ interface ChatMessage {
   createdAt?: string
 }
 
-const { loggedIn } = useUserSession()
+const { loggedIn, session } = useUserSession()
 const route = useRoute()
 
 // Só aparece logado e dentro do app (fora da landing, login e cadastro).
@@ -56,6 +56,20 @@ async function toggle() {
   isOpen.value = !isOpen.value
   if (isOpen.value) await loadHistory()
 }
+
+// O widget fica montado durante toda a navegação SPA, então o histórico
+// precisa ser invalidado quando o usuário da sessão muda (personificação,
+// fim de personificação ou troca de conta): sem isso, a conversa do usuário
+// anterior continuaria visível na sessão do novo usuário.
+watch(
+  () => session.value?.user?.id,
+  async () => {
+    messages.value = []
+    ticketStatus.value = null
+    loaded.value = false
+    if (isOpen.value) await loadHistory()
+  },
+)
 
 async function send(text?: string) {
   const message = (text ?? input.value).trim()

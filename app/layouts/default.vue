@@ -284,12 +284,27 @@ function isSubActive(sub: NavSubItem) {
           v-if="user?.role === 'admin'"
           to="/admin"
           class="group flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-all"
-          :class="route.path.startsWith('/admin') ? 'bg-red-100/80 dark:bg-red-950/50 font-bold' : ''"
+          :class="route.path.startsWith('/admin') && !route.path.startsWith('/admin/suporte') ? 'bg-red-100/80 dark:bg-red-950/50 font-bold' : ''"
           :title="isSidebarCollapsed ? 'Painel Admin' : undefined"
         >
           <div class="flex items-center gap-3.5 min-w-0">
             <Shield class="w-5 h-5 shrink-0" />
             <span v-if="!isSidebarCollapsed" class="truncate">Painel Admin</span>
+          </div>
+          <ChevronRight v-if="!isSidebarCollapsed" class="w-4 h-4 opacity-40 shrink-0" />
+        </NuxtLink>
+
+        <!-- Fila de suporte (admin) -->
+        <NuxtLink
+          v-if="user?.role === 'admin'"
+          to="/admin/suporte"
+          class="group flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-all"
+          :class="route.path.startsWith('/admin/suporte') ? 'bg-red-100/80 dark:bg-red-950/50 font-bold' : ''"
+          :title="isSidebarCollapsed ? 'Suporte' : undefined"
+        >
+          <div class="flex items-center gap-3.5 min-w-0">
+            <HelpCircle class="w-5 h-5 shrink-0" />
+            <span v-if="!isSidebarCollapsed" class="truncate">Suporte</span>
           </div>
           <ChevronRight v-if="!isSidebarCollapsed" class="w-4 h-4 opacity-40 shrink-0" />
         </NuxtLink>
@@ -430,6 +445,20 @@ function isSubActive(sub: NavSubItem) {
                   <div class="flex items-center gap-3.5 min-w-0">
                     <Shield class="w-5 h-5 shrink-0" />
                     <span class="truncate">Painel Admin</span>
+                  </div>
+                </NuxtLink>
+
+                <NuxtLink
+                  v-if="user?.role === 'admin'"
+                  to="/admin/suporte"
+                  @click="isUserMenuOpen = false"
+                  class="group flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-all"
+                  :class="route.path.startsWith('/admin/suporte') ? 'bg-red-100/80 dark:bg-red-950/50 font-bold' : ''"
+                  title="Suporte"
+                >
+                  <div class="flex items-center gap-3.5 min-w-0">
+                    <HelpCircle class="w-5 h-5 shrink-0" />
+                    <span class="truncate">Suporte</span>
                   </div>
                 </NuxtLink>
 

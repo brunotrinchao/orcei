@@ -72,6 +72,9 @@ async function handleCancel() {
   <!-- Banner global: voltar para admin durante impersonação (todas as telas, inclusive onboarding) -->
   <ImpersonationBanner />
 
+  <!-- Chat de suporte (só aparece logado e dentro do app) -->
+  <SupportChatWidget />
+
   <BaseAlertDialog
     v-model:open="isOpen"
     :title="options.title"

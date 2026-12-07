@@ -359,3 +359,82 @@ export const sendProposalAcceptedEmail = async (
   }
 }
 
+
+/**
+ * E-mails do suporte — HTML direto (sem template do Resend), no mesmo
+ * padrão de `sendCartRecoveryEmail`. Sem RESEND_API_KEY viram no-op.
+ */
+
+export const sendSupportTicketEmail = async (opts: {
+  ticketId: string
+  userName: string
+  userEmail: string
+  userPlan: string
+  category: string
+  priority: string
+  summary: string
+  firstMessage: string
+  adminUrl: string
+}) => {
+  const resend = getResend()
+  if (!resend) return null
+
+  try {
+    const { appName, resendTestTo } = getEmailConfig()
+    const recipient = resendTestTo || process.env.EMAIL_CONTACT_DEFAULT || 'contato@orceifacil.com.br'
+    const { data, error } = await resend.emails.send({
+      from: `${appName} <contato@orceifacil.com.br>`,
+      to: recipient,
+      subject: `[Suporte] Novo ticket (${opts.priority}) — ${opts.summary}`,
+      html: `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 32px; color: #333;">
+    <h2 style="color: #3147F6;">Novo ticket de suporte</h2>
+    <p><strong>Cliente:</strong> ${opts.userName} (${opts.userEmail}) — plano ${opts.userPlan}</p>
+    <p><strong>Categoria:</strong> ${opts.category} &nbsp;|&nbsp; <strong>Prioridade:</strong> ${opts.priority}</p>
+    <p><strong>Resumo:</strong> ${opts.summary}</p>
+    <p><strong>Primeira mensagem:</strong></p>
+    <blockquote style="border-left: 3px solid #3147F6; margin: 0; padding-left: 12px; color: #555;">${opts.firstMessage}</blockquote>
+    <p style="margin-top: 24px;"><a href="${opts.adminUrl}" style="display: inline-block; padding: 12px 24px; background: #3147F6; color: white; text-decoration: none; border-radius: 8px; font-weight: bold;">Abrir fila de suporte →</a></p>
+    <p style="font-size: 12px; color: #999;">Ticket ${opts.ticketId}</p>
+  </div>`,
+    })
+
+    if (error) console.error('[Resend] Support Ticket Email Error:', JSON.stringify(error))
+    return data
+  } catch (err) {
+    console.error('[Resend] Support Ticket Email Exception:', err)
+    return null
+  }
+}
+
+export const sendSupportReplyEmail = async (opts: {
+  userEmail: string
+  userName: string
+  summary: string
+  replyText: string
+  appUrl: string
+}) => {
+  const resend = getResend()
+  if (!resend) return null
+
+  try {
+    const { appName, resendTestTo } = getEmailConfig()
+    const recipient = resendTestTo || opts.userEmail
+    const { data, error } = await resend.emails.send({
+      from: `${appName} <contato@orceifacil.com.br>`,
+      to: recipient,
+      subject: `Resposta do suporte — ${opts.summary}`,
+      html: `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 32px; color: #333;">
+    <h2 style="color: #3147F6;">Olá, ${opts.userName}!</h2>
+    <p>Nossa equipe respondeu seu atendimento <strong>${opts.summary}</strong>:</p>
+    <blockquote style="border-left: 3px solid #3147F6; margin: 0; padding-left: 12px; color: #555;">${opts.replyText}</blockquote>
+    <p style="margin-top: 24px;">Para continuar a conversa, abra o chat de suporte dentro do app: <a href="${opts.appUrl}/dashboard">${opts.appUrl}/dashboard</a></p>
+  </div>`,
+    })
+
+    if (error) console.error('[Resend] Support Reply Email Error:', JSON.stringify(error))
+    return data
+  } catch (err) {
+    console.error('[Resend] Support Reply Email Exception:', err)
+    return null
+  }
+}

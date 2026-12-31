@@ -1,5 +1,18 @@
 {
   "framework": "nuxtjs",
   "buildCommand": "npm run build",
-  "outputDirectory": ".output"
+  "outputDirectory": ".output",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.orceifacil.com.br"
+        }
+      ],
+      "destination": "https://orceifacil.com.br/:path*",
+      "permanent": true
+    }
+  ]
 }
